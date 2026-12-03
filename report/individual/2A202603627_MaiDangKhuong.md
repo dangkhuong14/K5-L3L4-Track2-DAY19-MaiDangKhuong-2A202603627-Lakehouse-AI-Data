@@ -74,7 +74,7 @@ python lab/tools/test_lab.py lab/tests/autograder -k m2 -v
 **Bằng chứng:**
 - Log pytest: [`lab/results/pytest-m2.txt`](../../lab/results/pytest-m2.txt)
 - Giá trị quan sát được: [`lab/results/m2-observed.txt`](../../lab/results/m2-observed.txt)
-- Commit: _(điền hash sau khi commit)_
+- Commit: e3dcfec87c7d7d43a49d747c9166e63f8e299df3
 
 **Hành vi quan sát được:**
 
@@ -95,7 +95,41 @@ python lab/tools/test_lab.py lab/tests/autograder -k m2 -v
 
 ### M3 — Delete-But-Still-There
 
-Ghi hành vi quan sát được, lệnh kiểm tra, commit và đường dẫn log. Giải thích bằng kết quả của bạn: Sau delete: latest không có chunk, snapshot cũ và file vẫn còn. Sau expire: API qua catalog không đọc snapshot cũ. Sau cleanup: file thu hồi không còn.
+**Code:** `run_delete_but_still_there_drill` (TODO 4) trong [`lab/src/template.py`](../../lab/src/template.py).
+
+**Lệnh kiểm tra và kết quả:**
+
+```bash
+python lab/tools/check_frozen.py          # FROZEN OK: 17/17 protected files match.
+python lab/tools/test_lab.py lab/tests/autograder -k m3 -v
+# test_m3_logical_delete_hides_from_latest_but_keeps_prior_snapshot_and_file PASSED
+# test_m3_expire_snapshots_and_orphan_cleanup_physically_purge_recalled_file PASSED
+# 2 passed, 8 deselected
+```
+
+**Bằng chứng:**
+- Log pytest: [`lab/results/pytest-m3.txt`](../../lab/results/pytest-m3.txt)
+- Giá trị trả về và trạng thái sau từng pha: [`lab/results/m3-observed.txt`](../../lab/results/m3-observed.txt)
+- Commit: _(điền hash sau khi commit)_
+
+**Hành vi quan sát được** (tên file `part-*.jsonl` là ngẫu nhiên, khác nhau giữa các lần chạy):
+
+| Pha | Snapshot trong metadata | Đọc `CHUNK-RECALL-01` | File thu hồi trên đĩa |
+|---|---|---|---|
+| Trước khi xóa | `[1001, 1002]`, current 1002 (1002 = append chunk thu hồi) | có | còn |
+| 1. `logical_delete(["CHUNK-RECALL-01"])` | `[1001, 1002, 1003]`, current 1003 | latest: **không**; `read_rows(snapshot_id=1002)`: **có** | **còn** |
+| 2. `expire_snapshots(keep_last=1)` → trả về `[1001, 1002]` | `[1003]` | `read_rows(snapshot_id=1002)` → `KeyError` | **vẫn còn** |
+| 3. `remove_orphan_files()` → trả về `['data/part-….jsonl']` | `[1003]` | — | **đã xóa** |
+
+Giá trị hàm trả về: `present_in_latest=False`, `present_in_prior_snapshot=True`, `physical_file_exists_after_delete=True`, `prior_snapshot_readable_after_expire=False`, `physical_file_exists_after_expire_before_orphan=True`, `physical_file_exists_after_orphan_cleanup=False`, `removed_orphan_files` có 1 file.
+
+**Giải thích:**
+- Xóa logic chỉ tạo snapshot mới (1003) không còn tham chiếu tới chunk. File dữ liệu bất biến nên không bị sửa hay xóa; snapshot 1002 vẫn trỏ tới nó, vì vậy time travel về 1002 vẫn đọc được chunk thu hồi. Với yêu cầu "xóa thật" (thu hồi chính sách, quyền riêng tư), dừng ở bước này là **chưa đủ**.
+- `expire_snapshots` chỉ sửa metadata: bỏ 1001, 1002 khỏi danh sách snapshot nên API qua catalog không đọc lại được nữa. Nhưng file vật lý vẫn nằm trong `data/`, ai đọc thẳng file vẫn thấy dữ liệu.
+- `remove_orphan_files` quét `data/` (và `puffin/`), tìm file không còn snapshot nào tham chiếu, rồi xóa. Chỉ sau bước này chunk thu hồi mới biến mất khỏi đĩa. Thứ tự bắt buộc: expire trước rồi mới dọn orphan, vì khi snapshot cũ còn sống thì file vẫn đang được tham chiếu, không phải orphan.
+- Quan sát thêm: chunk thu hồi được append riêng nên nằm một mình trong một file. Vì vậy ở bảng v2 engine bỏ cả manifest của file đó, không cần ghi position delete; thư mục `data/` không có thêm file nào ở pha 1.
+- Đánh đổi: `keep_last=1` làm mất toàn bộ lịch sử time travel, kể cả snapshot mà run manifest ở M1 có thể đang ghim. Production thường expire theo thời gian (vd. giữ 7 ngày) và cần quy trình riêng cho yêu cầu xóa bắt buộc.
+- Giới hạn: engine mô phỏng bằng JSON/JSONL; `remove_orphan_files` ở đây xóa ngay. Iceberg thật có `older_than` để tránh xóa nhầm file của một lượt ghi đang chạy dở.
 
 ### M4 — Hash-Keyed Incremental Re-Embed
 
@@ -121,9 +155,11 @@ Ghi lỗi thực tế, cách tái hiện, sửa đổi và kiểm tra lại.
 
 Đối chiếu từng CP với docs/RUBRIC.md, nêu phần chưa đạt. Ghi công cụ AI, mục đích sử dụng và việc bạn đã tự kiểm chứng.
 
-**Sử dụng AI (ghi nhận cho M1):** Dùng Claude Code (Claude Opus 5.5) để giải thích khái niệm lakehouse (file `notes/lab19_giai_thich_truc_quan.html`), viết code TODO 1–2 của M1, chạy test và soạn nháp mục M1 của báo cáo. Tự kiểm chứng: _(ghi lại việc bạn tự đọc code, tự chạy lại test, tự mở `run_manifest.json`…)_.
+**Sử dụng AI (ghi nhận cho M1):** Dùng Claude Code (Claude Opus 5.5) để giải thích khái niệm lakehouse (file `notes/lab19_giai_thich_truc_quan.html`), viết code TODO 1–2 của M1, chạy test và soạn nháp mục M1 của báo cáo.
 
-**Sử dụng AI (ghi nhận cho M2):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 3, chạy test M2, ghi lại các giá trị quan sát và soạn nháp mục M2 của báo cáo. Tự kiểm chứng: _(ghi lại việc bạn tự làm)_.
+**Sử dụng AI (ghi nhận cho M2):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 3, chạy test M2, ghi lại các giá trị quan sát và soạn nháp mục M2 của báo cáo.
+
+**Sử dụng AI (ghi nhận cho M3):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 4, chạy test M3, viết script quan sát trạng thái snapshot/file sau từng pha (kết quả trong `lab/results/m3-observed.txt`).
 
 ## 7. Tài liệu tham khảo
 

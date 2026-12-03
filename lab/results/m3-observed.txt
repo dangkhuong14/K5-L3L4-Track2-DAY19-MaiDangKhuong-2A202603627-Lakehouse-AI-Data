@@ -1,0 +1,30 @@
+== run_delete_but_still_there_drill()
+{
+  "present_in_latest": false,
+  "present_in_prior_snapshot": true,
+  "physical_file_exists_after_delete": true,
+  "prior_snapshot_readable_after_expire": false,
+  "physical_file_exists_after_expire_before_orphan": true,
+  "physical_file_exists_after_orphan_cleanup": false,
+  "removed_orphan_files": [
+    "data/part-6d259af98c.jsonl"
+  ]
+}
+
+== Trước khi xóa (snap_before_delete=1002)
+snapshots=[1001, 1002] current=1002 recall_file=part-4596dbbf62.jsonl exists=True
+data/: ['part-4596dbbf62.jsonl', 'part-dfed1137c5.jsonl']
+
+== Pha 1: sau logical_delete
+snapshots=[1001, 1002, 1003] current=1003 recall_file=part-4596dbbf62.jsonl exists=True
+data/: ['part-4596dbbf62.jsonl', 'part-dfed1137c5.jsonl']
+expired: [1001, 1002]
+
+== Pha 2: sau expire_snapshots(keep_last=1)
+snapshots=[1003] current=1003 recall_file=part-4596dbbf62.jsonl exists=True
+data/: ['part-4596dbbf62.jsonl', 'part-dfed1137c5.jsonl']
+removed: ['data/part-4596dbbf62.jsonl']
+
+== Pha 3: sau remove_orphan_files()
+snapshots=[1003] current=1003 recall_file=part-4596dbbf62.jsonl exists=False
+data/: ['part-dfed1137c5.jsonl']

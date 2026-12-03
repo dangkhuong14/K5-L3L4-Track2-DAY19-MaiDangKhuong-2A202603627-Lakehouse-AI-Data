@@ -212,15 +212,49 @@ def run_delete_but_still_there_drill(warehouse_dir: Optional[Path] = None) -> Di
            (`prior_snapshot_readable_after_expire == False`), and verify `recall_file.exists()` is STILL True!
         6. Call `table.remove_orphan_files()` -> verify `physical_file_exists_after_orphan_cleanup == False`.
     """
-    _ = warehouse_dir
+    base_dir = Path(warehouse_dir) if warehouse_dir is not None else Path(tempfile.mkdtemp(prefix="lab19_m3_"))
+    recall_id = "CHUNK-RECALL-01"
+
+    def _has_recall(rows: List[Dict[str, Any]]) -> bool:
+        return any(r.get("chunk_id") == recall_id for r in rows)
+
+    # 1. Tạo bảng, nạp 8 chunk v1.
+    catalog = LocalIcebergCatalog(base_dir)
+    table = catalog.create_table("logix.policy_chunks", format_version=2)
+    table.append_rows(_load_chunks_with_hash("logix_corpus_v1.json"))
+
+    # 2. Nạp chunk thu hồi trong MỘT COMMIT RIÊNG để nó nằm trong một data file riêng
+    #    (recall_file) -> quan sát được file đó tồn tại hay không trên đĩa.
+    snap_before_delete, recall_file = table.append_rows(_load_chunks_with_hash("logix_recalled_chunk.json"))
+
+    # 3. Pha 1 — xóa LOGIC: tạo snapshot mới không còn thấy chunk thu hồi.
+    table.logical_delete([recall_id])
+    present_in_latest = _has_recall(table.read_rows())
+    present_in_prior_snapshot = _has_recall(table.read_rows(snapshot_id=snap_before_delete))  # time travel
+    physical_file_exists_after_delete = recall_file.exists()
+
+    # 4. Pha 2 — expire: xóa các snapshot cũ khỏi metadata, chỉ giữ snapshot mới nhất.
+    #    Snapshot cũ không đọc được nữa, NHƯNG file vật lý vẫn còn trên đĩa.
+    table.expire_snapshots(keep_last=1)
+    try:
+        table.read_rows(snapshot_id=snap_before_delete)
+        prior_snapshot_readable_after_expire = True
+    except KeyError:
+        prior_snapshot_readable_after_expire = False
+    physical_file_exists_after_expire_before_orphan = recall_file.exists()
+
+    # 5. Pha 3 — dọn file mồ côi: file không còn snapshot sống nào trỏ tới bị xóa khỏi đĩa.
+    removed_orphans = table.remove_orphan_files()
+    physical_file_exists_after_orphan_cleanup = recall_file.exists()
+
     return {
-        "present_in_latest": True,
-        "present_in_prior_snapshot": False,
-        "physical_file_exists_after_delete": False,
-        "prior_snapshot_readable_after_expire": True,
-        "physical_file_exists_after_expire_before_orphan": False,
-        "physical_file_exists_after_orphan_cleanup": True,
-        "removed_orphan_files": [],
+        "present_in_latest": present_in_latest,
+        "present_in_prior_snapshot": present_in_prior_snapshot,
+        "physical_file_exists_after_delete": physical_file_exists_after_delete,
+        "prior_snapshot_readable_after_expire": prior_snapshot_readable_after_expire,
+        "physical_file_exists_after_expire_before_orphan": physical_file_exists_after_expire_before_orphan,
+        "physical_file_exists_after_orphan_cleanup": physical_file_exists_after_orphan_cleanup,
+        "removed_orphan_files": list(removed_orphans),
     }
 
 
