@@ -1,0 +1,28 @@
+== run_hash_keyed_reembed_drill()
+{
+  "initial_embed_calls": 8,
+  "incremental_embed_calls": 2,
+  "cutover_dim128_calls": 8,
+  "total_embedding_rows": 18,
+  "has_both_dim64_and_dim128": true
+}
+
+== Bước 1: v1, 64d, kho rỗng
+embed calls=8 | rows 0 -> 8
+embedded: ['CHUNK-COD-01A', 'CHUNK-COD-01B', 'CHUNK-CUS-02A', 'CHUNK-CUS-02B', 'CHUNK-SUP-03A', 'CHUNK-SUP-03B', 'CHUNK-SLA-04A', 'CHUNK-SLA-04B']
+rows by dimension: {64: 8}
+
+== Bước 2: v2, 64d
+embed calls=2 | rows 8 -> 10
+embedded: ['CHUNK-COD-01A', 'CHUNK-COD-01B']
+rows by dimension: {64: 10}
+
+== Bước 3: v2, 128d (cutover MRL)
+embed calls=8 | rows 10 -> 18
+embedded: ['CHUNK-COD-01A', 'CHUNK-COD-01B', 'CHUNK-CUS-02A', 'CHUNK-CUS-02B', 'CHUNK-SUP-03A', 'CHUNK-SUP-03B', 'CHUNK-SLA-04A', 'CHUNK-SLA-04B']
+rows by dimension: {64: 10, 128: 8}
+
+== Các hàng vector của CHUNK-COD-01A (cùng chunk_id, khác hash/dimension)
+hash=0c8eea1358c7… dim=64 len(vector)=64
+hash=1c44ea8e5317… dim=64 len(vector)=64
+hash=1c44ea8e5317… dim=128 len(vector)=128

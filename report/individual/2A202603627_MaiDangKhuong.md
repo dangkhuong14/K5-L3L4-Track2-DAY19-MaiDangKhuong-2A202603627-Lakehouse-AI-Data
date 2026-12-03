@@ -110,7 +110,7 @@ python lab/tools/test_lab.py lab/tests/autograder -k m3 -v
 **Bằng chứng:**
 - Log pytest: [`lab/results/pytest-m3.txt`](../../lab/results/pytest-m3.txt)
 - Giá trị trả về và trạng thái sau từng pha: [`lab/results/m3-observed.txt`](../../lab/results/m3-observed.txt)
-- Commit: _(điền hash sau khi commit)_
+- Commit: 4c7a930b93298e4fa920b1fbb7a19097bae56e2e
 
 **Hành vi quan sát được** (tên file `part-*.jsonl` là ngẫu nhiên, khác nhau giữa các lần chạy):
 
@@ -133,7 +133,40 @@ Giá trị hàm trả về: `present_in_latest=False`, `present_in_prior_snapsho
 
 ### M4 — Hash-Keyed Incremental Re-Embed
 
-Ghi hành vi quan sát được, lệnh kiểm tra, commit và đường dẫn log. Giải thích bằng kết quả của bạn: Số lần gọi lần lượt là 8, 2 và 8; tổng 18 hàng vector, đồng thời có 64d và 128d.
+**Code:** `reembed_incremental` (TODO 5) trong [`lab/src/template.py`](../../lab/src/template.py); `run_hash_keyed_reembed_drill` có sẵn, gọi hàm này 3 lần.
+
+**Lệnh kiểm tra và kết quả:**
+
+```bash
+python lab/tools/check_frozen.py          # FROZEN OK: 17/17 protected files match.
+python lab/tools/test_lab.py lab/tests/autograder -k m4 -v
+# test_m4_incremental_reembed_only_embeds_changed_content_hashes PASSED
+# test_m4_vector_coexistence_preserves_old_and_new_mrl_dimensions PASSED
+# 2 passed, 8 deselected
+```
+
+**Bằng chứng:**
+- Log pytest: [`lab/results/pytest-m4.txt`](../../lab/results/pytest-m4.txt)
+- Số lần gọi, chunk được embed và số hàng sau từng bước: [`lab/results/m4-observed.txt`](../../lab/results/m4-observed.txt)
+- Commit: _(điền hash sau khi commit)_
+
+**Hành vi quan sát được:**
+
+| Bước | Số lần gọi `embed` | Chunk được embed | Số hàng vector (theo dimension) |
+|---|---|---|---|
+| 1. Corpus v1, 64d, kho rỗng | 8 | cả 8 chunk | 8 → `{64: 8}` |
+| 2. Corpus v2, 64d | **2** | chỉ `CHUNK-COD-01A`, `CHUNK-COD-01B` (2 chunk đổi text) | 10 → `{64: 10}` |
+| 3. Corpus v2, 128d (cutover MRL) | 8 | cả 8 chunk | 18 → `{64: 10, 128: 8}` |
+
+`CHUNK-COD-01A` cuối cùng có 3 hàng: hash cũ `0c8eea13…`/64d, hash mới `1c44ea8e…`/64d và hash mới `1c44ea8e…`/128d.
+
+**Giải thích:**
+- Khóa để quyết định có embed hay không là `(chunk_hash, model_id, dimension)`, không phải `chunk_id`. `chunk_hash` là SHA-256 của text, nên 6 chunk không đổi nội dung ở v2 có hash trùng v1 và được bỏ qua; chỉ 2 chunk COD đổi phí 1.5% → 2.0% mới bị gọi embed. Nếu khóa theo `chunk_id`, sẽ không phát hiện được text đã đổi (bỏ sót) hoặc phải embed lại tất cả (lãng phí).
+- Khi đổi dimension 64 → 128, khóa đổi nên mọi chunk đều phải embed lại (8 lần gọi), dù nội dung không đổi. Đổi `model_id` cũng vậy. Vector khác model/dimension không so sánh được với nhau.
+- Hàm giữ nguyên mọi hàng cũ và chỉ thêm hàng mới, nên 64d và 128d cùng tồn tại. Trong lúc cutover, index 64d vẫn phục vụ truy vấn; khi 128d sẵn sàng mới chuyển `index_version` (xem run manifest ở M1). Muốn quay lại 64d cũng không phải embed lại.
+- Các hàng 64d của hash cũ (`0c8eea13…`, nội dung 1.5%) vẫn còn trong kết quả. Hàm không tự dọn: dọn vector cũ là một bước riêng, cùng ý với M3 (xóa logic khác xóa vật lý).
+- Trong hàm có `seen.add(key)` sau khi embed để hai chunk trùng nội dung trong cùng lô chỉ gọi embed một lần. Corpus lab không có trường hợp này; đây là phòng hờ.
+- Giới hạn: `DeterministicMrlEmbedder` sinh vector từ hash của token, không chạy model Qwen thật và không mang nghĩa ngữ nghĩa. Vector 128d ở đây là phần đầu của một vector 1024d rồi chuẩn hóa, mô phỏng cách MRL cho phép cắt bớt số chiều.
 
 ### M5 — Partition Pruning
 
@@ -160,6 +193,8 @@ Ghi lỗi thực tế, cách tái hiện, sửa đổi và kiểm tra lại.
 **Sử dụng AI (ghi nhận cho M2):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 3, chạy test M2, ghi lại các giá trị quan sát và soạn nháp mục M2 của báo cáo.
 
 **Sử dụng AI (ghi nhận cho M3):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 4, chạy test M3, viết script quan sát trạng thái snapshot/file sau từng pha (kết quả trong `lab/results/m3-observed.txt`).
+
+**Sử dụng AI (ghi nhận cho M4):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 5, chạy test M4, viết script ghi số lần gọi embed và chunk được embed ở từng bước (kết quả trong `lab/results/m4-observed.txt`), soạn nháp mục M4 của báo cáo.
 
 ## 7. Tài liệu tham khảo
 
