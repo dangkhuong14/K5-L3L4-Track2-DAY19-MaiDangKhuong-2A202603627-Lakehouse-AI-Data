@@ -8,7 +8,7 @@
 - MSSV: 2A202603627
 - Lớp: L3A-Track2
 - Repo bài nộp: K5-L3L4-Track2-DAY19-MaiDangKhuong-2A202603627-Lakehouse-AI-Data
-- Commit được nộp:
+- Commit được nộp: 40d6004f2f77e8e40d5e37a903d0fe8c9478fe99
 - Python, hệ điều hành và phiên bản dependency thực tế: Python 3.12.16; numpy 2.0.2, pytest 8.4.2.
 
 ## 2. Tóm tắt cách làm
