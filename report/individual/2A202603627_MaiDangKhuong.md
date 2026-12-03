@@ -13,7 +13,28 @@
 
 ## 2. Tóm tắt cách làm
 
-Mô tả cách ghim run manifest, đọc snapshot, xóa logic/vật lý và cập nhật vector theo content hash trong Lab 19. Nêu checkpoint đã hoàn thành và giới hạn của engine JSON/JSONL, embedder bằng hash.
+Mọi bước đều đi qua `LocalIcebergCatalog`: tạo bảng, ghi, rồi đọc theo snapshot. Mỗi lần chạy dùng một warehouse tạm riêng. Cách làm từng phần:
+
+- **Ghim run manifest (M1):** nạp corpus v1, được snapshot 1001. Ghi `run_manifest.json` gồm `snapshot_id`, `model_id`, `dimension`, `prompt_version` và `index_version`. Sau đó cập nhật corpus v2, được snapshot 1002. Đọc lại manifest từ đĩa rồi time travel về `snapshot_id` đã ghim: thấy phí COD 1.5%, còn bản mới nhất là 2.0%; `current_snapshot_id` vẫn là 1002 (đọc lịch sử không làm rollback).
+- **Đọc snapshot qua catalog và direct path (M2):** reader đọc thẳng theo đường dẫn file metadata chỉ đọc được 8 dòng và bị chặn khi ghi. Ghi qua catalog thì thành công, ra 9 dòng: catalog commit bằng compare-and-swap, nhảy lên version 3. Reader cũ vẫn thấy 8 dòng vì nó giữ đường dẫn tới file metadata cũ.
+- **Xóa logic, rồi xóa vật lý (M3):**
+  - `logical_delete` làm chunk thu hồi biến mất khỏi bản mới nhất. Snapshot cũ và file dữ liệu vẫn còn.
+  - `expire_snapshots(keep_last=1)` bỏ snapshot cũ khỏi metadata, nhưng file vẫn nằm trên đĩa.
+  - `remove_orphan_files()` mới xóa file thu hồi.
+- **Cập nhật vector theo content hash (M4):** khóa `(chunk_hash, model_id, dimension)` quyết định chunk nào phải embed lại.
+  - Số lần gọi embed: 8 ở lần đầu, 2 khi lên v2 (chỉ 2 chunk COD đổi nội dung), 8 khi đổi từ 64 chiều sang 128 chiều.
+  - Hàng cũ được giữ nguyên: tổng 18 hàng, vector 64 chiều và 128 chiều cùng tồn tại.
+- **Partition pruning (M5):** dùng `bucket(4, depot_id)` và `truncate(2, region)`, mỗi document ghi thành một file riêng. Truy vấn `HN-CG`/`HN` chỉ đọc 1 trong 4 file và trả đúng `CHUNK-COD-01A`, `CHUNK-COD-01B`.
+- **Stretch S1:** nâng bảng từ v2 lên v3, rồi xóa logic bằng sidecar deletion vector theo `_row_id`. Đọc snapshot v2 được 8 dòng, snapshot v3 được 7 dòng.
+
+**Checkpoint đã hoàn thành:**
+- CP1–CP5 (M1–M5) và stretch S1 đều xong.
+- Test: core 8/8, edge 20/20, stretch 2/2; `check_frozen` báo OK.
+- Log nằm trong `lab/results/`: `pytest-core.txt`, `pytest-edge.txt`, `pytest-stretch.txt`.
+
+**Giới hạn của engine mô phỏng:**
+- Metadata, manifest và data đều là JSON/JSONL, không phải Iceberg/Parquet/Avro thật. Catalog là một file `catalog.json` cộng khóa file cục bộ, không phải REST catalog. Deletion vector là JSON liệt kê `_row_id`, không phải Puffin/roaring bitmap.
+- Embedder `DeterministicMrlEmbedder` sinh vector từ hash của token, không chạy model Qwen nên vector không có nghĩa ngữ nghĩa. Số lần gọi embed thì đo được thật, nên vẫn chứng minh được logic re-embed tăng dần.
 
 ## 3. Kết quả và bằng chứng
 
