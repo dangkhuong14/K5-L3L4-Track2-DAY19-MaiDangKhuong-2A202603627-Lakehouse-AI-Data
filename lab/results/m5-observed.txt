@@ -1,0 +1,18 @@
+== run_partition_pruning_drill()
+{
+  "total_files": 4,
+  "files_scanned": 1,
+  "files_pruned": 3,
+  "matched_chunk_ids": [
+    "CHUNK-COD-01A",
+    "CHUNK-COD-01B"
+  ]
+}
+
+== Điều kiện truy vấn: depot_id=HN-CG -> bucket 1; region_prefix=HN -> 'HN'
+
+== Partition summary trong từng manifest (engine ghi lúc append)
+POL-SLA-04  depot=DN-HC  region=DN-CENTRAL  partition={'depot_buckets': [3], 'region_prefixes': ['DN']} -> PRUNE (bucket + prefix không khớp)
+POL-CUS-02  depot=HN-DD  region=HN-CENTRAL  partition={'depot_buckets': [0], 'region_prefixes': ['HN']} -> PRUNE (bucket không khớp)
+POL-COD-01  depot=HN-CG  region=HN-NORTH    partition={'depot_buckets': [1], 'region_prefixes': ['HN']} -> SCAN
+POL-SUP-03  depot=SG-Q1  region=SG-SOUTH    partition={'depot_buckets': [0], 'region_prefixes': ['SG']} -> PRUNE (bucket + prefix không khớp)

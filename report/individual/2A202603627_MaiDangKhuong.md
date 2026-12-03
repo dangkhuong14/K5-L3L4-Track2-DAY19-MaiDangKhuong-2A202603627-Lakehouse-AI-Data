@@ -148,7 +148,7 @@ python lab/tools/test_lab.py lab/tests/autograder -k m4 -v
 **Bằng chứng:**
 - Log pytest: [`lab/results/pytest-m4.txt`](../../lab/results/pytest-m4.txt)
 - Số lần gọi, chunk được embed và số hàng sau từng bước: [`lab/results/m4-observed.txt`](../../lab/results/m4-observed.txt)
-- Commit: _(điền hash sau khi commit)_
+- Commit: b967b99b17e374dcff73cfdf45cb3c791bafd029
 
 **Hành vi quan sát được:**
 
@@ -170,7 +170,42 @@ python lab/tools/test_lab.py lab/tests/autograder -k m4 -v
 
 ### M5 — Partition Pruning
 
-Ghi hành vi quan sát được, lệnh kiểm tra, commit và đường dẫn log. Giải thích bằng kết quả của bạn: Plan có 4 file, bỏ qua ít nhất 2 file và trả đúng CHUNK-COD-01A, CHUNK-COD-01B.
+**Code:** `run_partition_pruning_drill` (TODO 6) trong [`lab/src/template.py`](../../lab/src/template.py).
+
+**Lệnh kiểm tra và kết quả:**
+
+```bash
+python lab/tools/check_frozen.py          # FROZEN OK: 17/17 protected files match.
+python lab/tools/test_lab.py lab/tests/autograder -k m5 -v
+# test_m5_partition_pruning_skips_non_matching_depot_and_region_files PASSED
+# 1 passed, 9 deselected
+python lab/tools/test_lab.py lab/tests/autograder -m "not stretch" -q
+# 8 passed, 2 deselected   (toàn bộ test core M1–M5)
+```
+
+**Bằng chứng:**
+- Log pytest: [`lab/results/pytest-m5.txt`](../../lab/results/pytest-m5.txt)
+- Plan pruning và partition summary của từng file: [`lab/results/m5-observed.txt`](../../lab/results/m5-observed.txt)
+- Commit: _(điền hash sau khi commit)_
+
+**Hành vi quan sát được:** truy vấn `explain_pruning(region_prefix="HN", depot_id="HN-CG")`; `bucket(4, "HN-CG") = 1`, `truncate(2, "HN") = "HN"`.
+
+| File (mỗi document 1 file) | depot / region | Partition trong manifest | Quyết định |
+|---|---|---|---|
+| POL-COD-01 | HN-CG / HN-NORTH | bucket `[1]`, prefix `["HN"]` | **SCAN** |
+| POL-CUS-02 | HN-DD / HN-CENTRAL | bucket `[0]`, prefix `["HN"]` | PRUNE (bucket không khớp) |
+| POL-SUP-03 | SG-Q1 / SG-SOUTH | bucket `[0]`, prefix `["SG"]` | PRUNE (bucket + prefix không khớp) |
+| POL-SLA-04 | DN-HC / DN-CENTRAL | bucket `[3]`, prefix `["DN"]` | PRUNE (bucket + prefix không khớp) |
+
+Kết quả: `total_files=4`, `files_scanned=1`, `files_pruned=3`, `matched_chunk_ids=["CHUNK-COD-01A", "CHUNK-COD-01B"]`.
+
+**Giải thích:**
+- Lúc append, engine tính partition cho các dòng của file (bucket của `depot_id`, 2 ký tự đầu của `region`) và ghi tóm tắt đó vào manifest. Lúc truy vấn, planner chỉ đọc manifest để so điều kiện, file nào chắc chắn không chứa dòng khớp thì bỏ qua, không mở file. Ở đây chỉ mở 1/4 file.
+- Phải append mỗi document thành một file riêng thì pruning mới có tác dụng. Nếu dồn 8 chunk vào một file, partition summary của file đó gồm mọi bucket và mọi prefix, nên không file nào bị loại (`files_pruned = 0`).
+- `POL-CUS-02` cùng vùng "HN" nhưng bị loại nhờ bucket (0 ≠ 1). Nếu chỉ partition theo `truncate(region)` thì file này vẫn phải đọc. Hai điều kiện kết hợp lọc chặt hơn từng điều kiện riêng.
+- Bucket là hash, nên các depot khác nhau có thể rơi vào cùng bucket (`HN-DD` và `SG-Q1` đều bucket 0). Vì vậy pruning chỉ loại được file "chắc chắn không khớp"; với file được scan, engine vẫn lọc lại từng dòng theo `depot_id` và `region`.
+- Đánh đổi: bucket(4) giới hạn số partition (tránh quá nhiều file nhỏ) nhưng gây va chạm; truncate(2) gom theo vùng lớn nhưng không phân biệt `HN-NORTH` với `HN-CENTRAL`.
+- Giới hạn: engine mô phỏng, partition summary là danh sách bucket/prefix trong manifest JSON. Iceberg thật lưu partition tuple và thống kê min/max cột trong manifest Avro, và còn có data skipping trong file Parquet.
 
 ### Stretch S1: v2→v3 (tùy chọn, +5)
 
@@ -195,6 +230,8 @@ Ghi lỗi thực tế, cách tái hiện, sửa đổi và kiểm tra lại.
 **Sử dụng AI (ghi nhận cho M3):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 4, chạy test M3, viết script quan sát trạng thái snapshot/file sau từng pha (kết quả trong `lab/results/m3-observed.txt`).
 
 **Sử dụng AI (ghi nhận cho M4):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 5, chạy test M4, viết script ghi số lần gọi embed và chunk được embed ở từng bước (kết quả trong `lab/results/m4-observed.txt`), soạn nháp mục M4 của báo cáo.
+
+**Sử dụng AI (ghi nhận cho M5):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 6, chạy test M5 và toàn bộ test core, viết script in partition summary và quyết định SCAN/PRUNE của từng file (kết quả trong `lab/results/m5-observed.txt`), soạn nháp mục M5 của báo cáo.
 
 ## 7. Tài liệu tham khảo
 

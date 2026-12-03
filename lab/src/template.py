@@ -348,12 +348,31 @@ def run_partition_pruning_drill(warehouse_dir: Optional[Path] = None) -> Dict[st
     append each document's chunks into separate data files by depot/region, and verify
     `explain_pruning(region_prefix='HN', depot_id='HN-CG')` skips non-matching files (`files_pruned >= 2`).
     """
-    _ = warehouse_dir
+    base_dir = Path(warehouse_dir) if warehouse_dir is not None else Path(tempfile.mkdtemp(prefix="lab19_m5_"))
+    catalog = LocalIcebergCatalog(base_dir)
+    # Partition spec: bucket(4, depot_id) + truncate(2, region) — ví dụ "HN-NORTH" -> "HN".
+    table = catalog.create_table(
+        "logix.policy_chunks",
+        format_version=2,
+        partition_spec={"depot_buckets": 4, "region_truncate": 2},
+    )
+
+    # Mỗi document (cùng depot/region) được append thành 1 data file riêng.
+    # Khi append, engine ghi vào manifest tóm tắt partition của file (bucket nào, prefix nào),
+    # nhờ đó lúc truy vấn có thể bỏ qua file mà KHÔNG cần mở file.
+    chunks_by_doc: Dict[str, List[Dict[str, Any]]] = {}
+    for row in _load_chunks_with_hash("logix_corpus_v1.json"):
+        chunks_by_doc.setdefault(str(row["doc_id"]), []).append(row)
+    for doc_rows in chunks_by_doc.values():
+        table.append_rows(doc_rows)
+
+    # Truy vấn depot HN-CG ở vùng HN: chỉ file có bucket(HN-CG) VÀ prefix "HN" mới được đọc.
+    plan = table.explain_pruning(region_prefix="HN", depot_id="HN-CG")
     return {
-        "total_files": 0,
-        "files_scanned": 0,
-        "files_pruned": 0,
-        "matched_chunk_ids": [],
+        "total_files": plan["total_files"],
+        "files_scanned": plan["files_scanned"],
+        "files_pruned": plan["files_pruned"],
+        "matched_chunk_ids": sorted(str(r["chunk_id"]) for r in plan["matched_rows"]),
     }
 
 
