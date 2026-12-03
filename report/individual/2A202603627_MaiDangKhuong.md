@@ -228,7 +228,7 @@ python lab/tools/test_lab.py lab/tests/autograder -v
 **Bằng chứng:**
 - Log pytest stretch: [`lab/results/pytest-s1.txt`](../../lab/results/pytest-s1.txt); log toàn bộ 10 test: [`lab/results/pytest-all.txt`](../../lab/results/pytest-all.txt)
 - Snapshot, file trên đĩa, nội dung DV, `_row_id`: [`lab/results/s1-observed.txt`](../../lab/results/s1-observed.txt)
-- Commit: _(điền hash sau khi commit)_
+- Commit: 70043822b1e1885ddef5d74144b714ffc0dc0fa6
 
 **Hành vi quan sát được:**
 
