@@ -1,0 +1,14 @@
+{
+  "direct_read_count": 8,
+  "direct_write_blocked": true,
+  "catalog_count_after_write": 9,
+  "catalog_snapshot_advanced": true,
+  "catalog_version_after": 3,
+  "catalog_points_to": "v3-*.metadata.json",
+  "snapshots": [
+    1001,
+    1002
+  ],
+  "direct_write_error": "Direct path access is READ-ONLY: atomic writes require attaching via LocalIcebergCatalog."
+}
+direct_reader_after_catalog_write = 8 | catalog = 9

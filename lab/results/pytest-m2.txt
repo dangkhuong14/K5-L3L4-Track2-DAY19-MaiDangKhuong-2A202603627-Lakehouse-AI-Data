@@ -1,0 +1,10 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.16, pytest-8.4.2, pluggy-1.7.0 -- D:\AI_ThucChien\Lab19\K5-L3L4-Track2-Day19-Lakehouse-AI-Data\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\AI_ThucChien\Lab19\K5-L3L4-Track2-Day19-Lakehouse-AI-Data
+configfile: lab\config\pytest.ini
+collecting ... collected 10 items / 9 deselected / 1 selected
+
+lab/tests/autograder/test_lab.py::test_m2_direct_path_blocks_writes_and_catalog_commits_atomically PASSED [100%]
+
+======================= 1 passed, 9 deselected in 0.35s =======================

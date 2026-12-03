@@ -1,0 +1,130 @@
+# Báo cáo cá nhân — Lab 19
+
+Đổi tên thành MSSV_HoTen.md. Thay hướng dẫn bằng phần trình bày của bạn; không dùng AI viết thay báo cáo hoặc tạo kết quả.
+
+## 1. Thông tin
+
+- Họ và tên: Mai Đăng Khương
+- MSSV: 2A202603627
+- Lớp: L3A-Track2
+- Repo bài nộp: K5-L3L4-Track2-DAY19-MaiDangKhuong-2A202603627-Lakehouse-AI-Data
+- Commit được nộp:
+- Python, hệ điều hành và phiên bản dependency thực tế:
+
+## 2. Tóm tắt cách làm
+
+Mô tả cách ghim run manifest, đọc snapshot, xóa logic/vật lý và cập nhật vector theo content hash trong Lab 19. Nêu checkpoint đã hoàn thành và giới hạn của engine JSON/JSONL, embedder bằng hash.
+
+## 3. Kết quả và bằng chứng
+
+Dẫn đến code `../../lab/src/template.py` và log đã tạo trong `../../lab/results`. Không thay hướng dẫn bằng số mẫu của đề nếu chưa chạy ra kết quả đó.
+
+### M1 — Time Travel và Run Manifest
+
+**Code:** `build_run_manifest`, `run_time_travel_proof` (và 2 hàm phụ `_load_chunks_with_hash`, `_text_of`) trong [`lab/src/template.py`](../../lab/src/template.py).
+
+**Lệnh kiểm tra và kết quả:**
+
+```bash
+python lab/tools/check_frozen.py          # FROZEN OK: 17/17 protected files match.
+python lab/tools/test_lab.py lab/tests/autograder -k m1 -v
+# test_m1_run_manifest_pins_snapshot_model_prompt_and_index PASSED
+# test_m1_time_travel_reconstructs_v1_from_manifest_without_rollback PASSED
+# 2 passed, 8 deselected
+```
+
+**Bằng chứng:**
+- Log pytest: [`lab/results/pytest-m1.txt`](../../lab/results/pytest-m1.txt)
+- Manifest tạo ra từ lượt chạy: [`lab/results/run_manifest.json`](../../lab/results/run_manifest.json)
+- Giá trị trả về quan sát được: [`lab/results/m1-observed.txt`](../../lab/results/m1-observed.txt)
+- Commit: d039c21a7ff3508d4da46e2e02b148128981443e
+
+**Hành vi quan sát được:**
+
+| Kiểm tra | Kết quả |
+|---|---|
+| `snap_v1` (sau khi nạp corpus v1) | `1001` |
+| `snap_v2` (sau `replace_rows_by_key` với corpus v2) | `1002` |
+| `snapshot_id` trong `run_manifest.json` | `1001` (trùng `snap_v1`) |
+| `CHUNK-COD-01A` đọc tại snapshot ghim trong manifest | "…Phi dich vu COD ap dung la **1.5%**…" |
+| `CHUNK-COD-01A` đọc ở latest | "…cap nhat thanh **2.0%**…" |
+| `current_snapshot_id` sau khi time travel | `1002`, nghĩa là bảng không bị rollback |
+| Số chunk_hash ở snapshot lịch sử | 8 |
+
+**Giải thích:**
+- Mỗi lần ghi vào bảng tạo một snapshot mới; file dữ liệu cũ không bị sửa. Vì vậy snapshot 1001 vẫn đọc được dù bảng đã sang 1002.
+- `run_manifest.json` ghim `snapshot_id` cùng `model_id`, `dimension`, `prompt_version`, `index_version`. Nhờ đó dựng lại được toàn bộ đầu vào của lượt chạy `run-20261202-1610-001`, không chỉ phần dữ liệu. Trợ lý trả lời 1.5% vì lượt chạy đó dùng snapshot 1001.
+- Manifest được đọc lại từ đĩa (`json.loads(manifest_path.read_text())`), không dùng biến trong bộ nhớ. Như vậy mới chứng minh được rằng file manifest đủ để tái lập lượt chạy.
+- `read_rows(snapshot_id=...)` chỉ đọc. Nó khác `rollback_to_snapshot`, hàm sẽ dời con trỏ hiện tại. Sau khi đọc, `current_snapshot_id` vẫn là 1002.
+- Giới hạn: engine lưu metadata và dữ liệu bằng JSON/JSONL mô phỏng Iceberg, không phải bảng Iceberg/Parquet thật. Snapshot id là số tăng dần do engine cấp.
+
+### M2 — Direct Path và Catalog
+
+**Code:** `run_direct_vs_catalog_drill` (TODO 3) trong [`lab/src/template.py`](../../lab/src/template.py).
+
+**Lệnh kiểm tra và kết quả:**
+
+```bash
+python lab/tools/check_frozen.py          # FROZEN OK: 17/17 protected files match.
+python lab/tools/test_lab.py lab/tests/autograder -k m2 -v
+# test_m2_direct_path_blocks_writes_and_catalog_commits_atomically PASSED
+# 1 passed, 9 deselected
+```
+
+**Bằng chứng:**
+- Log pytest: [`lab/results/pytest-m2.txt`](../../lab/results/pytest-m2.txt)
+- Giá trị quan sát được: [`lab/results/m2-observed.txt`](../../lab/results/m2-observed.txt)
+- Commit: _(điền hash sau khi commit)_
+
+**Hành vi quan sát được:**
+
+| Kiểm tra | Kết quả |
+|---|---|
+| `DirectPathTableReader(metadata_path).read_rows()` | 8 dòng |
+| `direct_reader.write_rows(...)` | `PermissionError`: "Direct path access is READ-ONLY…", nên `direct_write_blocked = True` |
+| `catalog.load_table(...).append_rows([extra_chunk])` rồi `read_rows()` | 9 dòng |
+| Snapshot trước / sau khi ghi qua catalog | 1001 → 1002 (`catalog_snapshot_advanced = True`) |
+| `catalog.json` sau khi ghi | `version: 3`, trỏ tới `v3-*.metadata.json` |
+| Direct reader tạo **trước** lần ghi, đọc lại **sau** lần ghi | vẫn 8 dòng, trong khi catalog thấy 9 |
+
+**Giải thích:**
+- Direct path đọc thẳng một file metadata cụ thể, không qua catalog. Đọc thì an toàn vì file metadata và data bất biến. Ghi thì bị chặn, vì ghi kiểu này không cập nhật con trỏ trong `catalog.json`: không ai biết có phiên bản mới, và hai người ghi cùng lúc có thể đè lên nhau.
+- Ghi qua catalog: engine ghi data file + manifest + metadata mới (`v3-*.metadata.json`), rồi `compare_and_swap` kiểm tra version hiện tại vẫn là 2 mới dời con trỏ sang 3. Nếu ai đó đã commit trước, version không khớp nên lệnh bị từ chối (optimistic concurrency). Catalog được thay bằng `os.replace`, nên người đọc chỉ thấy bản cũ hoặc bản mới, không thấy bản ghi dở.
+- Quan sát ở dòng cuối của bảng: direct reader giữ đường dẫn cố định tới `v2-*.metadata.json`, nên sau khi catalog commit nó vẫn thấy 8 dòng. Đọc theo path cho ra **ảnh chụp cố định**; muốn thấy bản mới nhất phải hỏi catalog.
+- Giới hạn: catalog ở đây là file `catalog.json` + khóa file cục bộ. Production dùng REST catalog / Hive Metastore / Glue / Nessie với cơ chế CAS phía server. `extra_chunk` (`CHUNK-EXTRA-05A`) là chunk tự tạo cho bài tập, không thuộc corpus.
+
+### M3 — Delete-But-Still-There
+
+Ghi hành vi quan sát được, lệnh kiểm tra, commit và đường dẫn log. Giải thích bằng kết quả của bạn: Sau delete: latest không có chunk, snapshot cũ và file vẫn còn. Sau expire: API qua catalog không đọc snapshot cũ. Sau cleanup: file thu hồi không còn.
+
+### M4 — Hash-Keyed Incremental Re-Embed
+
+Ghi hành vi quan sát được, lệnh kiểm tra, commit và đường dẫn log. Giải thích bằng kết quả của bạn: Số lần gọi lần lượt là 8, 2 và 8; tổng 18 hàng vector, đồng thời có 64d và 128d.
+
+### M5 — Partition Pruning
+
+Ghi hành vi quan sát được, lệnh kiểm tra, commit và đường dẫn log. Giải thích bằng kết quả của bạn: Plan có 4 file, bỏ qua ít nhất 2 file và trả đúng CHUNK-COD-01A, CHUNK-COD-01B.
+
+### Stretch S1: v2→v3 (tùy chọn, +5)
+
+Nếu làm S1, dẫn log hai test stretch, snapshot 8/7 dòng, row ID và sidecar JSON mô phỏng deletion vector. Điểm +5 ghi riêng ngoài 100 điểm core; nếu bỏ qua, ghi rõ.
+
+## 4. Quyết định kỹ thuật
+
+Chọn một quyết định ảnh hưởng kết quả, giải thích đầu vào/đầu ra và đánh đổi. Phân biệt khái niệm production với phần engine mô phỏng.
+
+## 5. Khó khăn và cách xử lý
+
+Ghi lỗi thực tế, cách tái hiện, sửa đổi và kiểm tra lại.
+
+## 6. Tự đánh giá và sử dụng AI
+
+Đối chiếu từng CP với docs/RUBRIC.md, nêu phần chưa đạt. Ghi công cụ AI, mục đích sử dụng và việc bạn đã tự kiểm chứng.
+
+**Sử dụng AI (ghi nhận cho M1):** Dùng Claude Code (Claude Opus 5.5) để giải thích khái niệm lakehouse (file `notes/lab19_giai_thich_truc_quan.html`), viết code TODO 1–2 của M1, chạy test và soạn nháp mục M1 của báo cáo. Tự kiểm chứng: _(ghi lại việc bạn tự đọc code, tự chạy lại test, tự mở `run_manifest.json`…)_.
+
+**Sử dụng AI (ghi nhận cho M2):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 3, chạy test M2, ghi lại các giá trị quan sát và soạn nháp mục M2 của báo cáo. Tự kiểm chứng: _(ghi lại việc bạn tự làm)_.
+
+## 7. Tài liệu tham khảo
+
+Liệt kê nguồn và phần tham khảo, hoặc ghi không dùng nguồn ngoài.
