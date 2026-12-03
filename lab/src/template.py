@@ -384,13 +384,43 @@ def run_v2_to_v3_upgrade_drill(warehouse_dir: Optional[Path] = None) -> Dict[str
     perform a logical delete (writing a JSON sidecar simulating a deletion vector) creating snap_v3,
     and verify Time Travel works across BOTH v2 and v3 snapshots.
     """
-    _ = warehouse_dir
+    base_dir = Path(warehouse_dir) if warehouse_dir is not None else Path(tempfile.mkdtemp(prefix="lab19_s1_"))
+    deleted_chunk_id = "CHUNK-COD-01A"  # chunk phí COD 1.5% cũ cần gỡ khỏi bản mới nhất
+
+    catalog = LocalIcebergCatalog(base_dir)
+    table = catalog.create_table("logix.policy_chunks", format_version=2)
+
+    # Bước 1 (v2): nạp 8 chunk. Engine gán `_row_id` cho mỗi dòng lúc append (dùng ở bước 3).
+    snap_v2, _ = table.append_rows(_load_chunks_with_hash("logix_corpus_v1.json"))
+
+    # Bước 2: nâng format 2 -> 3. Chỉ đổi metadata (format-version, row-lineage), KHÔNG viết lại data file
+    # và không tạo snapshot mới; snapshot cũ vẫn giữ nguyên.
+    table.upgrade_to_v3()
+
+    # Bước 3 (v3): xóa logic -> engine ghi sidecar puffin/dv-*.json liệt kê `_row_id` bị xóa
+    # của từng data file (mô phỏng deletion vector), thay vì position delete như v2.
+    snap_v3 = table.logical_delete([deleted_chunk_id])
+
+    # Time travel qua cả hai snapshot (đọc, không rollback).
+    rows_v2 = table.read_rows(snapshot_id=snap_v2)
+    rows_v3 = table.read_rows(snapshot_id=snap_v3)
+    removed_ids = sorted({r["chunk_id"] for r in rows_v2} - {r["chunk_id"] for r in rows_v3})
+
+    dv_files = sorted((table.table_dir / "puffin").glob("dv-*.json"))
+    dv_docs = [json.loads(p.read_text(encoding="utf-8")) for p in dv_files]
+    puffin_dv_created = any(d.get("format") == "iceberg-v3-puffin-dv" and d.get("deleted_row_ids") for d in dv_docs)
+
     return {
-        "format_version_after_upgrade": 2,
-        "v2_snapshot_count": 0,
-        "v3_snapshot_count": 0,
-        "puffin_dv_created": False,
-        "row_ids_present": False,
+        "format_version_after_upgrade": table.format_version,
+        "v2_snapshot_count": len(rows_v2),
+        "v3_snapshot_count": len(rows_v3),
+        "puffin_dv_created": puffin_dv_created,
+        "row_ids_present": all("_row_id" in r for r in rows_v2),
+        # Thêm để đối chiếu: snapshot nào, chunk nào biến mất, DV trỏ tới row id nào.
+        "snap_v2": snap_v2,
+        "snap_v3": snap_v3,
+        "removed_chunk_ids": removed_ids,
+        "dv_deleted_row_ids": [rid for d in dv_docs for rid in d.get("deleted_row_ids", [])],
     }
 
 

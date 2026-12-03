@@ -9,7 +9,7 @@
 - Lớp: L3A-Track2
 - Repo bài nộp: K5-L3L4-Track2-DAY19-MaiDangKhuong-2A202603627-Lakehouse-AI-Data
 - Commit được nộp:
-- Python, hệ điều hành và phiên bản dependency thực tế:
+- Python, hệ điều hành và phiên bản dependency thực tế: Python 3.12.16; numpy 2.0.2, pytest 8.4.2.
 
 ## 2. Tóm tắt cách làm
 
@@ -186,7 +186,7 @@ python lab/tools/test_lab.py lab/tests/autograder -m "not stretch" -q
 **Bằng chứng:**
 - Log pytest: [`lab/results/pytest-m5.txt`](../../lab/results/pytest-m5.txt)
 - Plan pruning và partition summary của từng file: [`lab/results/m5-observed.txt`](../../lab/results/m5-observed.txt)
-- Commit: _(điền hash sau khi commit)_
+- Commit: e8fd7dc694f0cb03f55d90071229288ca5e7076f
 
 **Hành vi quan sát được:** truy vấn `explain_pruning(region_prefix="HN", depot_id="HN-CG")`; `bucket(4, "HN-CG") = 1`, `truncate(2, "HN") = "HN"`.
 
@@ -209,15 +209,79 @@ Kết quả: `total_files=4`, `files_scanned=1`, `files_pruned=3`, `matched_chun
 
 ### Stretch S1: v2→v3 (tùy chọn, +5)
 
-Nếu làm S1, dẫn log hai test stretch, snapshot 8/7 dòng, row ID và sidecar JSON mô phỏng deletion vector. Điểm +5 ghi riêng ngoài 100 điểm core; nếu bỏ qua, ghi rõ.
+Đã làm S1 (điểm +5 tính riêng ngoài 100 điểm core).
+
+**Code:** `run_v2_to_v3_upgrade_drill` (TODO 7) trong [`lab/src/template.py`](../../lab/src/template.py).
+
+**Lệnh kiểm tra và kết quả:**
+
+```bash
+python lab/tools/check_frozen.py          # FROZEN OK: 17/17 protected files match.
+python lab/tools/test_lab.py lab/tests/autograder -m stretch -v
+# test_s1_iceberg_v2_to_v3_upgrade_creates_puffin_dv_and_preserves_time_travel PASSED
+# test_s1_v2_and_v3_time_travel_diff_matches_deleted_chunk PASSED
+# 2 passed, 8 deselected
+python lab/tools/test_lab.py lab/tests/autograder -v
+# 10 passed   (5 milestone core + stretch)
+```
+
+**Bằng chứng:**
+- Log pytest stretch: [`lab/results/pytest-s1.txt`](../../lab/results/pytest-s1.txt); log toàn bộ 10 test: [`lab/results/pytest-all.txt`](../../lab/results/pytest-all.txt)
+- Snapshot, file trên đĩa, nội dung DV, `_row_id`: [`lab/results/s1-observed.txt`](../../lab/results/s1-observed.txt)
+- Commit: _(điền hash sau khi commit)_
+
+**Hành vi quan sát được:**
+
+| Bước | Kết quả |
+|---|---|
+| Tạo bảng `format_version=2`, append 8 chunk | snapshot 1001 (`format-version=2`); engine gán `_row_id` 1…8 |
+| `upgrade_to_v3()` | metadata `format-version=3`; không tạo snapshot mới, không viết lại data file |
+| `logical_delete(["CHUNK-COD-01A"])` | snapshot 1002 (`format-version=3`); tạo `puffin/dv-*.json` với `deleted_row_ids: [1]`, trỏ tới data file duy nhất |
+| `read_rows(snapshot_id=1001)` / `read_rows(snapshot_id=1002)` | 8 dòng / 7 dòng; chênh lệch đúng `CHUNK-COD-01A` |
+| Thư mục `data/` sau delete | vẫn 1 file `part-*.jsonl` với đủ 8 dòng, không có file position delete |
+
+Giá trị trả về: `format_version_after_upgrade=3`, `v2_snapshot_count=8`, `v3_snapshot_count=7`, `puffin_dv_created=True`, `row_ids_present=True`. Hàm trả thêm `snap_v2`, `snap_v3`, `removed_chunk_ids`, `dv_deleted_row_ids` để đối chiếu.
+
+**Giải thích:**
+- So với M3 (bảng v2): ở v2, khi chunk bị xóa nằm chung file với chunk khác, engine ghi **position delete** (đường dẫn file + vị trí dòng). Ở v3, engine ghi **deletion vector**: một sidecar gắn với đúng một data file, liệt kê `_row_id` bị xóa. Cả hai đều không sửa data file (merge-on-read); lúc đọc, engine bỏ các dòng có trong DV.
+- `_row_id` là định danh ổn định của dòng (row lineage), không phụ thuộc vị trí trong file. Engine gán từ lúc append ở v2, nên sau khi nâng v3 DV dùng được ngay mà không phải viết lại dữ liệu.
+- Nâng format chỉ là một commit metadata. Snapshot 1001 vẫn ghi `format-version=2` và vẫn đọc được 8 dòng, nên time travel chạy qua cả hai format. Một run manifest cũ ghim 1001 (như M1) vẫn tái lập được.
+- Chọn xóa `CHUNK-COD-01A` (phí COD 1.5% cũ) vì cả 8 chunk nằm chung một file. Đây là trường hợp xóa một phần file, nơi DV khác với việc bỏ cả manifest như ở M3.
+- Giới hạn: Puffin thật là file nhị phân chứa roaring bitmap theo vị trí dòng; ở đây chỉ là JSON liệt kê `_row_id`. DV vẫn chỉ là xóa logic: muốn xóa vật lý vẫn phải expire snapshot rồi dọn orphan như M3, và dữ liệu còn trong data file cho tới khi file được viết lại (compaction).
 
 ## 4. Quyết định kỹ thuật
 
-Chọn một quyết định ảnh hưởng kết quả, giải thích đầu vào/đầu ra và đánh đổi. Phân biệt khái niệm production với phần engine mô phỏng.
+**Quyết định:** ở M4, khóa để bỏ qua embed là `(chunk_hash, model_id, dimension)` thay vì `chunk_id`.
+
+- **Đầu vào:** danh sách chunk (có `chunk_hash` = SHA-256 của text đã `strip()`), danh sách vector đã có, `model_id`, `dimension`.
+- **Đầu ra:** toàn bộ vector cũ cộng vector mới cho những khóa chưa có. Kết quả đo: 8 → 2 → 8 lần gọi embed, tổng 18 hàng.
+- **Phương án so sánh:**
+  - Khóa theo `chunk_id`: v2 sửa text của `CHUNK-COD-01A/B` nhưng `chunk_id` không đổi, nên sẽ bỏ sót, index vẫn trả phí 1.5%.
+  - Embed lại tất cả mỗi lần: luôn đúng nhưng tốn 8 lần gọi thay vì 2, và với corpus lớn chi phí tăng theo toàn bộ dữ liệu chứ không theo phần thay đổi.
+- **Đánh đổi:**
+  - Kho vector phình ra vì giữ hàng cũ: 18 hàng cho 8 chunk. Cần bước dọn vector của hash/dimension đã ngừng dùng, sau khi index mới ổn định.
+  - Hash nhạy với mọi thay đổi text (kể cả sửa chính tả) nên có thể embed lại những thay đổi không đáng kể.
+  - Đổi `chunker_version` hay `parser_version` mà text không đổi sẽ không kích hoạt embed lại. Nếu muốn, phải đưa các trường đó vào khóa.
+- **Production và mô phỏng:**
+  - Production lưu vector trong một bảng Iceberg/vector store, khóa tương tự, ghi bằng `MERGE INTO`, và gọi model embedding thật (tốn tiền/GPU nên tiết kiệm lần gọi rất có giá trị).
+  - Lab dùng list trong bộ nhớ và `DeterministicMrlEmbedder` (vector từ hash của token). Số lần gọi đo được là thật, nhưng chất lượng ngữ nghĩa của vector thì không.
 
 ## 5. Khó khăn và cách xử lý
 
-Ghi lỗi thực tế, cách tái hiện, sửa đổi và kiểm tra lại.
+1. **`UnicodeEncodeError` khi lưu bằng chứng M3.**
+   - Tái hiện: chạy script quan sát (in nhãn tiếng Việt) bằng `python -I script.py > lab/results/m3-observed.txt` trên Windows. Khi stdout bị chuyển hướng ra file, Python dùng code page `cp1252`, nên lỗi `'charmap' codec can't encode characters`. Đặt `PYTHONIOENCODING=utf-8` cũng không có tác dụng vì cờ `-I` bỏ qua mọi biến môi trường `PYTHON*`.
+   - Sửa: thêm `sys.stdout.reconfigure(encoding="utf-8")` ở đầu script.
+   - Kiểm tra lại: chạy lại, exit code 0, file `m3-observed.txt` đọc được tiếng Việt. Áp dụng luôn cho script M4, M5, S1.
+2. **`ValueError: Table already exists` khi chạy lại với warehouse cố định.**
+   - Tái hiện: gọi `run_time_travel_proof(Path("warehouse/m1"))` hai lần. Lần hai `create_table` báo lỗi vì `catalog.json` đã có bảng `logix.policy_chunks`.
+   - Xử lý: giữ mặc định là thư mục tạm mới cho mỗi lần chạy (`tempfile.mkdtemp`); test của autograder cũng dùng `tmp_path` riêng. Khi muốn mở warehouse ra xem thì truyền `warehouse/...` (đã có trong `.gitignore`) và xóa thư mục trước mỗi lần chạy.
+3. **Commit M1 thiếu file báo cáo.**
+   - Commit `d039c21` chỉ có code và `lab/results`, còn `report/individual/...md` chưa được `git add`.
+   - Sửa: đưa báo cáo vào commit M2 (`e3dcfec`). Từ đó kiểm tra `git status` trước mỗi commit; `notes/` cố ý không commit.
+4. **Nhãn sai trong bằng chứng M5.**
+   - Bản đầu của script quan sát chỉ in một lý do PRUNE, nên `POL-SUP-03` và `POL-SLA-04` bị ghi là "bucket không khớp", trong khi cả bucket lẫn prefix đều không khớp.
+   - Sửa: in mọi điều kiện không khớp và chạy lại để ghi đè `m5-observed.txt`.
+   - Kiểm tra lại: đối chiếu với partition summary in cùng dòng.
 
 ## 6. Tự đánh giá và sử dụng AI
 
@@ -232,6 +296,8 @@ Ghi lỗi thực tế, cách tái hiện, sửa đổi và kiểm tra lại.
 **Sử dụng AI (ghi nhận cho M4):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 5, chạy test M4, viết script ghi số lần gọi embed và chunk được embed ở từng bước (kết quả trong `lab/results/m4-observed.txt`), soạn nháp mục M4 của báo cáo.
 
 **Sử dụng AI (ghi nhận cho M5):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 6, chạy test M5 và toàn bộ test core, viết script in partition summary và quyết định SCAN/PRUNE của từng file (kết quả trong `lab/results/m5-observed.txt`), soạn nháp mục M5 của báo cáo.
+
+**Sử dụng AI (ghi nhận cho S1 và mục 1, 4, 5):** Dùng Claude Code (Claude Opus 5.5) viết code TODO 7, chạy test stretch và toàn bộ 10 test, viết script quan sát snapshot/DV/`_row_id` (kết quả trong `lab/results/s1-observed.txt`); điền phiên bản Python/dependency từ `.venv`.
 
 ## 7. Tài liệu tham khảo
 

@@ -1,0 +1,44 @@
+== run_v2_to_v3_upgrade_drill()
+{
+  "format_version_after_upgrade": 3,
+  "v2_snapshot_count": 8,
+  "v3_snapshot_count": 7,
+  "puffin_dv_created": true,
+  "row_ids_present": true,
+  "snap_v2": 1001,
+  "snap_v3": 1002,
+  "removed_chunk_ids": [
+    "CHUNK-COD-01A"
+  ],
+  "dv_deleted_row_ids": [
+    1
+  ]
+}
+
+== Snapshot trong metadata (sau toàn bộ drill)
+snapshot 1001: format-version=2 summary={'operation': 'append', 'added-records': 8}
+snapshot 1002: format-version=3 summary={'operation': 'delete', 'deleted-chunk-ids': ['CHUNK-COD-01A']}
+table format-version hiện tại: 3
+
+== File trên đĩa
+data/: ['part-e3bbe474cb.jsonl']
+puffin/: ['dv-5ce5fc2ead-0.json']
+
+== Nội dung puffin/dv-5ce5fc2ead-0.json
+{
+  "format": "iceberg-v3-puffin-dv",
+  "referenced_data_file": "data/part-e3bbe474cb.jsonl",
+  "deleted_row_ids": [
+    1
+  ]
+}
+
+== (chunk_id, _row_id) trong data file — file KHÔNG bị viết lại sau delete
+CHUNK-COD-01A 1
+CHUNK-COD-01B 2
+CHUNK-CUS-02A 3
+CHUNK-CUS-02B 4
+CHUNK-SUP-03A 5
+CHUNK-SUP-03B 6
+CHUNK-SLA-04A 7
+CHUNK-SLA-04B 8
