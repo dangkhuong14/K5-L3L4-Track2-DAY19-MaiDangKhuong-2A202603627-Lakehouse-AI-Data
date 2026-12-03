@@ -44,8 +44,30 @@ def build_run_manifest(
     """TODO 1: Construct the reproducibility contract JSON object pinning
     snapshot_id alongside model_id, dimension, prompt_version, and index_version.
     """
-    _ = (run_id, table_name, snapshot_id, model_id, dimension, prompt_version, index_version)
-    return {}
+    # "Biên lai" của một lượt chạy: snapshot cho biết DỮ LIỆU nào, các trường còn lại
+    # cho biết MODEL / PROMPT / INDEX nào đã dùng. Ép kiểu int để JSON ghi ra là số.
+    return {
+        "run_id": str(run_id),
+        "table": str(table_name),
+        "snapshot_id": int(snapshot_id),
+        "model_id": str(model_id),
+        "dimension": int(dimension),
+        "prompt_version": str(prompt_version),
+        "index_version": str(index_version),
+    }
+
+
+def _load_chunks_with_hash(file_name: str) -> List[Dict[str, Any]]:
+    """Đọc một file corpus trong raw-data và gắn chunk_hash (hash nội dung) cho từng chunk."""
+    rows = json.loads((RAW_DATA_DIR / file_name).read_text(encoding="utf-8"))
+    for r in rows:
+        r["chunk_hash"] = compute_chunk_hash(r["text"])
+    return rows
+
+
+def _text_of(rows: List[Dict[str, Any]], chunk_id: str) -> str:
+    """Lấy text của chunk có chunk_id cho trước (chuỗi rỗng nếu không có)."""
+    return next((str(r["text"]) for r in rows if r.get("chunk_id") == chunk_id), "")
 
 
 def run_time_travel_proof(warehouse_dir: Optional[Path] = None) -> Dict[str, Any]:
@@ -72,16 +94,42 @@ def run_time_travel_proof(warehouse_dir: Optional[Path] = None) -> Dict[str, Any
         - historical_chunk_hashes: List[str]
         - read_did_not_rollback: bool
     """
-    _ = warehouse_dir
+    base_dir = Path(warehouse_dir) if warehouse_dir is not None else Path(tempfile.mkdtemp(prefix="lab19_m1_"))
+
+    # 1. Tạo catalog (con trỏ "HEAD") và bảng qua catalog.
+    catalog = LocalIcebergCatalog(base_dir)
+    table = catalog.create_table("logix.policy_chunks", format_version=2)
+
+    # 2. Nạp corpus v1 (COD 1.5%) -> snapshot v1.
+    v1_rows = _load_chunks_with_hash("logix_corpus_v1.json")
+    snap_v1, _ = table.append_rows(v1_rows)
+
+    # 3. Ghim snap_v1 vào run_manifest.json trên đĩa (biên lai của lượt chạy "hôm qua").
+    manifest = build_run_manifest("run-20261202-1610-001", "logix.policy_chunks", snap_v1)
+    manifest_path = base_dir / "run_manifest.json"
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # 4. Cập nhật v2 (COD 2.0%): thay các chunk trùng chunk_id -> snapshot v2 mới.
+    v2_rows = _load_chunks_with_hash("logix_corpus_v2_update.json")
+    snap_v2 = table.replace_rows_by_key(v2_rows, key_field="chunk_id")
+
+    # 5. Time travel: đọc LẠI manifest từ đĩa (không dùng biến trong RAM) rồi đọc snapshot đã ghim.
+    loaded_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    historical_rows = table.read_rows(snapshot_id=int(loaded_manifest["snapshot_id"]))
+    latest_rows = table.read_rows()
+
+    # 6. Đọc snapshot cũ KHÔNG phải rollback: con trỏ hiện tại vẫn phải là snap_v2.
+    current_after = table.current_snapshot_id
+
     return {
-        "manifest_path": "",
-        "snap_v1": 0,
-        "snap_v2": 0,
-        "current_snapshot_after_time_travel": -1,
-        "historical_cod_text": "",
-        "latest_cod_text": "",
-        "historical_chunk_hashes": [],
-        "read_did_not_rollback": False,
+        "manifest_path": str(manifest_path),
+        "snap_v1": int(snap_v1),
+        "snap_v2": int(snap_v2),
+        "current_snapshot_after_time_travel": int(current_after),
+        "historical_cod_text": _text_of(historical_rows, "CHUNK-COD-01A"),
+        "latest_cod_text": _text_of(latest_rows, "CHUNK-COD-01A"),
+        "historical_chunk_hashes": [str(r["chunk_hash"]) for r in historical_rows],
+        "read_did_not_rollback": current_after == snap_v2,
     }
 
 

@@ -1,0 +1,9 @@
+{
+  "snap_v1": 1001,
+  "snap_v2": 1002,
+  "current_snapshot_after_time_travel": 1002,
+  "historical_cod_text": "Chinh sach thu ho COD LogiX-VN v1: Phi dich vu COD ap dung la 1.5% gia tri don hang tai 12 buu cuc Ha Noi.",
+  "latest_cod_text": "Chinh sach thu ho COD LogiX-VN v2: Phi dich vu COD cap nhat thanh 2.0% gia tri don hang ap dung tu thang 12/2026.",
+  "historical_chunk_hashes": 8,
+  "read_did_not_rollback": true
+}
